@@ -3,6 +3,7 @@ package microsoftteams
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/shyim/go-notifier"
@@ -31,6 +32,9 @@ func NewTransportFactory(client *http.Client) *TransportFactory {
 // DSN format: microsoftteams://<webhook_id>@default?token=<token>
 // Example: microsoftteams://abc123@default?token=def456/ghi789
 //
+// For incoming webhooks and Workflows: microsoftteams://default?webhook_url=<URL-encoded webhook URL>
+// Example: microsoftteams://default?webhook_url=https%3A%2F%2Fprod-00.westus.logic.azure.com%2Fworkflows%2F...
+//
 // To get the webhook_id and token from your Teams webhook URL:
 // https://outlook.office.com/webhook/abc123/IncomingWebhook/def456/ghi789
 // webhook_id = abc123
@@ -39,6 +43,13 @@ func (f *TransportFactory) Create(dsn *notifier.DSN) (notifier.TransportInterfac
 	scheme := dsn.GetScheme()
 	if scheme != "microsoftteams" {
 		return nil, fmt.Errorf("unsupported scheme: scheme \"%s\" not supported (supported: %s). DSN: %s", scheme, strings.Join(f.GetSupportedSchemes(), ", "), dsn.GetOriginalDSN())
+	}
+
+	if webhookURL := dsn.GetOption("webhook_url"); webhookURL != "" {
+		if err := validateWebhookURL(webhookURL); err != nil {
+			return nil, err
+		}
+		return NewTransport(webhookURL, f.client), nil
 	}
 
 	webhookID := dsn.GetUser()
@@ -72,4 +83,23 @@ func (f *TransportFactory) Supports(dsn *notifier.DSN) bool {
 // GetSupportedSchemes returns the supported DSN schemes.
 func (f *TransportFactory) GetSupportedSchemes() []string {
 	return []string{"microsoftteams"}
+}
+
+func validateWebhookURL(rawURL string) error {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Host == "" || u.Scheme != "https" || u.User != nil || u.Fragment != "" {
+		return fmt.Errorf("microsoftteams: webhook_url must be an absolute HTTPS URL without user info or fragment")
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if !isAllowedWebhookHost(host) {
+		return fmt.Errorf("microsoftteams: webhook_url host %q is not allowed", host)
+	}
+	return nil
+}
+
+func isAllowedWebhookHost(host string) bool {
+	if host == "outlook.office.com" || host == "webhook.office.com" || strings.HasSuffix(host, ".webhook.office.com") {
+		return true
+	}
+	return matchesDomain(host, "logic.azure.com") || matchesDomain(host, "api.powerplatform.com")
 }

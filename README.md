@@ -249,6 +249,25 @@ message := notifier.NewChatMessage("Important notification").
         ThemeColor("FF0000"))
 ```
 
+#### Microsoft Teams Workflows
+
+Workflows (Power Automate) webhook URLs are detected automatically and sent as
+Adaptive Cards wrapped in a `message` envelope. Any 2xx response (including
+`202 Accepted`) is treated as success.
+
+```go
+transport, err := notifier.NewTransportFromDSN(
+    "microsoftteams://default?webhook_url=" + url.QueryEscape(workflowURL),
+)
+
+// Or directly:
+transport := microsoftteams.NewTransport(workflowURL, nil)
+```
+
+The `webhook_url` DSN option only accepts HTTPS URLs on the Microsoft Teams
+webhook hosts: `*.logic.azure.com`, `*.api.powerplatform.com`,
+`outlook.office.com`, and `*.webhook.office.com`.
+
 ## Custom HTTP Client
 
 All transports accept a custom `*http.Client` for advanced configuration:
